@@ -1,0 +1,49 @@
+name: Verify RLE Quantum Relaxation v3
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+
+jobs:
+  lean4-and-exact-algebra-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Lean 4.36.0 via elan
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.36.0
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+
+      - name: Compile and Axiom-Audit all 23 Lean 4.36.0 theorems
+        run: |
+          cd lean
+          lean --version
+          lean -DwarningAsError=true -o RleRelaxationV3.olean RleRelaxationV3.lean
+          LEAN_PATH=. lean -DwarningAsError=true AuditAxioms.lean > audit.log
+          cat audit.log
+          if grep -E "sorryAx|ofReduceBool|trustCompiler" audit.log; then
+            echo "FORBIDDEN AXIOM DETECTED"
+            exit 1
+          fi
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install verification dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install sympy pytest
+
+      - name: Run AST-audited zero-float exact multiquadratic verifier (24/24 red-team)
+        run: |
+          python scripts/verify_rle_v3.py
+
+      - name: Run full pytest suite (including 108-entry symbolic T^2 SymPy verification)
+        run: |
+          pytest -v tests/test_rle_v3.py
